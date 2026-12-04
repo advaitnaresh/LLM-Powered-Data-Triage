@@ -1,0 +1,37 @@
+# Reuters R8, one-vs-rest. Change positive_label to try a rarer class
+# (R8 classes: earn, acq, crude, trade, money-fx, interest, ship, grain).
+name: r8_earn
+dataset:
+  name: r8
+  path: data/raw/r8            # directory with r8-*-all-terms.txt, or a CSV file
+  positive_label: earn
+  text_column: text            # only used when path is a CSV
+  label_column: label
+  max_pool_size: null          # e.g. 2000 for a cheap pilot
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: lda                  # as in the original LTS
+  n_clusters: 10
+sampler:
+  alpha: 0.5
+  beta: 0.5
+  decay: 0.99
+  reward: val_metric
+  reward_metric: f1
+  split_by_prediction: true
+labeler:
+  backend: claude
+  model: claude-opus-5-5
+  effort: low
+  prompt: default
+  task_description: >-
+    a news article whose main subject is a company's earnings report
+    (profits, losses, revenue, dividends or per-share results for a period).
+  cache_path: outputs/llm_cache.jsonl
+methods: [random, cluster, lts]
+budgets: [100, 200, 400]       # pick final budgets after the pilot
+batch_size: 20
+seeds: [0]
+output_dir: outputs

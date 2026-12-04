@@ -1,0 +1,124 @@
+"""The experiment loop: sample -> LLM label -> train -> evaluate -> reward.
+
+For each (seed, method) we run one labeling trajectory up to the largest
+budget and snapshot test metrics every time the number of requested labels
+reaches a budget in ``cfg.budgets``. All methods share the same pool,
+clusters, val/test sets and LLM cache, so comparisons are at equal budget.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from .classifier import TextClassifier
+from .cluster import cluster_texts
+from .config import ExperimentConfig
+from .data import Splits, load_dataset, make_task, split
+from .labeling import Labeler, make_labeler
+from .metrics import binary_metrics, label_agreement
+from .samplers import SampleContext, make_sampler
+
+
+def prepare(cfg: ExperimentConfig) -> Splits:
+    df = make_task(load_dataset(cfg.dataset), cfg.dataset.positive_label)
+    return split(df, cfg.split, cfg.dataset.max_pool_size)
+
+
+def _reward(cfg: ExperimentConfig, prev_val: float, new_val: float, batch_labels: list[int], prior_pos_rate: float) -> float:
+    if cfg.sampler.reward == "val_metric":
+        return new_val - prev_val
+    if cfg.sampler.reward == "positive_rate":
+        return (np.mean(batch_labels) if batch_labels else 0.0) - prior_pos_rate
+    raise ValueError(f"Unknown reward '{cfg.sampler.reward}'")
+
+
+def run_trajectory(
+    cfg: ExperimentConfig, splits: Splits, clusters: np.ndarray, method: str, seed: int, labeler: Labeler,
+) -> tuple[list[dict], pd.DataFrame]:
+    rng = np.random.default_rng(seed)
+    pool = splits.pool
+    texts = pool["text"].tolist()
+    sampler = make_sampler(method, int(clusters.max()) + 1, cfg.sampler)
+    available = np.ones(len(pool), dtype=bool)
+    labeled_idx: list[int] = []
+    llm_labels: list[int] = []
+    clf: TextClassifier | None = None
+    prev_val = 0.0
+    requested = 0
+    budgets = sorted(cfg.budgets)
+    rows: list[dict] = []
+    stats0 = labeler.stats.as_dict()
+    t0 = time.time()
+
+    while budgets and requested < budgets[-1] and available.any():
+        next_budget = next(b for b in budgets if b > requested)
+        n = min(cfg.batch_size, next_budget - requested)
+        ctx = SampleContext(texts, clusters, available, clf, rng)
+        idx, arm = sampler.select(n, ctx)
+        available[idx] = False
+        requested += len(idx)
+
+        labels = labeler.label([texts[i] for i in idx], pool["gold"].iloc[idx].tolist())
+        kept = [(i, y) for i, y in zip(idx, labels) if y is not None]
+        prior_pos_rate = float(np.mean(llm_labels)) if llm_labels else 0.0
+        labeled_idx += [i for i, _ in kept]
+        llm_labels += [y for _, y in kept]
+
+        val_metric = prev_val
+        if len(set(llm_labels)) == 2:
+            clf = TextClassifier(seed=seed).fit([texts[i] for i in labeled_idx], llm_labels)
+            val_metric = binary_metrics(splits.val["gold"], clf.predict(splits.val["text"].tolist()))[cfg.sampler.reward_metric]
+        sampler.update(arm, _reward(cfg, prev_val, val_metric, [y for _, y in kept], prior_pos_rate))
+        prev_val = val_metric
+
+        if requested in budgets:
+            if clf is not None:
+                test = binary_metrics(splits.test["gold"], clf.predict(splits.test["text"].tolist()))
+            else:  # only one class seen so far: predict all-negative
+                test = binary_metrics(splits.test["gold"], np.zeros(len(splits.test), dtype=int))
+            stats = labeler.stats.as_dict()
+            rows.append({
+                "method": method, "seed": seed, "budget": requested,
+                "n_labeled": len(llm_labels), "n_llm_pos": int(np.sum(llm_labels)),
+                "n_gold_pos_in_sample": int(pool["gold"].iloc[labeled_idx].sum()),
+                f"val_{cfg.sampler.reward_metric}": val_metric,
+                **{f"test_{k}": v for k, v in test.items()},
+                **label_agreement(llm_labels, pool["gold"].iloc[labeled_idx].tolist()),
+                "api_calls": stats["api_calls"] - stats0["api_calls"],
+                "cost_usd": round(stats["cost_usd"] - stats0["cost_usd"], 6),
+                "runtime_s": round(time.time() - t0, 2),
+            })
+
+    labeled = pool.iloc[labeled_idx][["id", "text", "label", "gold"]].assign(llm_label=llm_labels)
+    labeled["cluster"] = clusters[labeled_idx]
+    return rows, labeled
+
+
+def run_experiment(cfg: ExperimentConfig) -> pd.DataFrame:
+    out = Path(cfg.output_dir) / cfg.name
+    out.mkdir(parents=True, exist_ok=True)
+    splits = prepare(cfg)
+    print(f"[{cfg.name}] pool={len(splits.pool)} val={len(splits.val)} test={len(splits.test)} "
+          f"pos_rate={splits.pool['gold'].mean():.3f}")
+    clusters = cluster_texts(splits.pool["text"].tolist(), cfg.cluster)
+    labeler = make_labeler(cfg.labeler)
+
+    all_rows = []
+    for seed in cfg.seeds:
+        for method in cfg.methods:
+            rows, labeled = run_trajectory(cfg, splits, clusters, method, seed, labeler)
+            labeled.to_csv(out / f"labeled_{method}_seed{seed}.csv", index=False)
+            for r in rows:
+                print(f"  {method:16s} seed={seed} budget={r['budget']:5d} "
+                      f"test_f1={r['test_f1']:.3f} recall={r['test_recall']:.3f} cost=${r['cost_usd']:.4f}")
+            all_rows += rows
+
+    results = pd.DataFrame(all_rows)
+    results.to_csv(out / "results.csv", index=False)
+    (out / "label_stats.json").write_text(json.dumps(labeler.stats.as_dict(), indent=2))
+    return results

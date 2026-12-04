@@ -1,0 +1,31 @@
+# Emotions dataset, one-vs-rest on a rare label.
+# Labels: sadness, joy, love, anger, fear, surprise (surprise is the rarest).
+name: emotions_surprise
+dataset:
+  name: emotions
+  path: data/raw/emotions      # directory with train.txt / val.txt / test.txt ("text;label")
+  positive_label: surprise
+  max_pool_size: null
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: lda
+  n_clusters: 10
+sampler:
+  reward: val_metric
+  reward_metric: f1
+labeler:
+  backend: claude
+  model: claude-opus-5-5
+  effort: low
+  prompt: default
+  task_description: >-
+    a short personal text whose main expressed emotion is surprise
+    (amazement, astonishment, being shocked or caught off guard).
+  cache_path: outputs/llm_cache.jsonl
+methods: [random, cluster, lts]
+budgets: [100, 200, 400]
+batch_size: 20
+seeds: [0]
+output_dir: outputs

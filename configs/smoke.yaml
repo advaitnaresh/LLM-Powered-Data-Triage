@@ -1,0 +1,21 @@
+# Offline smoke test: synthetic data + simulated labeler (no API calls).
+# Results from this config are NOT LLM results; it only checks the pipeline.
+name: smoke
+dataset:
+  name: csv
+  path: data/sample/smoke.csv
+  positive_label: earnings
+split:
+  val_size: 150
+  test_size: 0.2
+cluster:
+  method: kmeans
+  n_clusters: 6
+labeler:
+  backend: simulated
+  simulated_noise: 0.05
+methods: [random, cluster, lts, lts_uncertainty]
+budgets: [40, 80, 160]
+batch_size: 20
+seeds: [0, 1, 2]
+output_dir: outputs
