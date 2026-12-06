@@ -5,9 +5,9 @@ Evaluating and extending **Lean-to-Sample (LTS)** across datasets
 trains a small classifier on those LLM labels, and uses a multi-armed bandit
 over clusters to spend the labeling budget where it helps most.
 
-This repo is a clean, configurable re-implementation of the
+This repo builds on [tangfqj/LLM-Powered-Data-Triage](https://github.com/tangfqj/LLM-Powered-Data-Triage), a configurable re-implementation of the
 [VIDA-NYU/LTS](https://github.com/VIDA-NYU/LTS) loop so that the methods can be
-compared **at equal LLM-label budget** on Reuters R8 and Emotions.
+compared **at equal requested-label budget** on Reuters R8 and Emotions. The `lts` method is an LTS-inspired approximation, not a direct run of the original implementation. A faithful original-LTS baseline is still needed for a claim comparing against original LTS.
 
 ## Pipeline
 
@@ -34,11 +34,13 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
 
 ## Setup
 
+See [experiment status and protocol](docs/experiment-status.md) for dataset provenance, verified class counts, and work still required before reporting research findings.
+
 ```bash
 uv venv && uv pip install -e ".[dev]"
 ```
 
-Credentials for Claude: `ant auth login` (or set `ANTHROPIC_API_KEY`).
+Set `ANTHROPIC_API_KEY` in your environment. Verify that the configured model is available to your account and update the model in the YAML if necessary. API calls incur charges.
 
 ### Data
 
@@ -63,11 +65,11 @@ triage report outputs/r8_earn               # summary.csv + budget_curves.png
 Outputs per experiment in `outputs/<name>/`: `results.csv` (one row per
 method/seed/budget), `labeled_<method>_seed<k>.csv` (what was sampled and how
 the LLM labeled it), `label_stats.json`, `summary.csv`, `budget_curves.png`.
-All LLM responses are cached in `outputs/llm_cache.jsonl`, so reruns and
+Each run also writes its resolved configuration and split files. All LLM responses are cached in `outputs/llm_cache.jsonl`, so reruns and
 other methods reuse labels already paid for.
 
 **Tip:** start with `dataset.max_pool_size: 2000`, one seed and small budgets
-for the pilot; `cost_usd` in `results.csv` tells you what a full run will cost.
+for the pilot. Set both `labeler.input_price_per_million` and `labeler.output_price_per_million` to current USD prices for your model to estimate cost. Otherwise `cost_usd` is blank for real LLM runs, while token usage is still recorded. Costs are incremental cache misses, so shared-cache ordering affects per-method spending; compare requested budgets for model quality and inspect cache hits and aggregate usage for spending. Estimates do not account for different fallback-model pricing.
 
 ## Rules this codebase keeps
 
@@ -76,7 +78,7 @@ for the pilot; `cost_usd` in `results.csv` tells you what a full run will cost.
   `llm_*` label-quality columns, never as training labels.
 - The `simulated` labeler (gold + noise) is for testing the pipeline offline only;
   never report its numbers as LLM results.
-- Test data is never used during a run.
+- Test data is never used for sampling, training, or reward; metrics are recorded at every budget. Avoid choosing methods based on repeated test inspection.
 
 ## Differences from the original LTS code
 

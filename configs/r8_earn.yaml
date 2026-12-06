@@ -30,7 +30,7 @@ labeler:
     a news article whose main subject is a company's earnings report
     (profits, losses, revenue, dividends or per-share results for a period).
   cache_path: outputs/llm_cache.jsonl
-methods: [random, cluster, lts]
+methods: [random, cluster, lts, lts_uncertainty]
 budgets: [100, 200, 400]       # pick final budgets after the pilot
 batch_size: 20
 seeds: [0]

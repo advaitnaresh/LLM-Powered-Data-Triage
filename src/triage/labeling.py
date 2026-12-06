@@ -27,13 +27,6 @@ import numpy as np
 from . import prompts
 from .config import LabelerConfig
 
-# USD per 1M tokens (input, output). Update if prices change.
-PRICES = {
-    "claude-opus-5-5": (4.00, 20.00),
-    "claude-sonnet-5-5": (2.00, 10.00),
-    "claude-haiku-5-5": (0.10, 0.50),
-}
-
 LABEL_SCHEMA = {
     "type": "object",
     "properties": {"relevant": {"type": "boolean"}},
@@ -149,12 +142,13 @@ class ClaudeLabeler(Labeler):
         if rec is None:
             rec = {"key": key, **self._request(prompt)}
             self.cache.put(rec)
-            pin, pout = PRICES.get(self.cfg.model, (0.0, 0.0))
+            pin, pout = self.cfg.input_price_per_million, self.cfg.output_price_per_million
             with self.stats._lock:
                 self.stats.api_calls += 1
                 self.stats.input_tokens += rec["input_tokens"]
                 self.stats.output_tokens += rec["output_tokens"]
-                self.stats.cost_usd += (rec["input_tokens"] * pin + rec["output_tokens"] * pout) / 1e6
+                if pin is not None and pout is not None:
+                    self.stats.cost_usd += (rec["input_tokens"] * pin + rec["output_tokens"] * pout) / 1e6
         else:
             with self.stats._lock:
                 self.stats.cache_hits += 1
@@ -163,8 +157,11 @@ class ClaudeLabeler(Labeler):
                 self.stats.refusals += 1
             return None
         try:
-            return int(bool(json.loads(rec["text"])["relevant"]))
-        except (json.JSONDecodeError, KeyError, TypeError):
+            value = json.loads(rec["text"])["relevant"]
+            if not isinstance(value, bool):
+                raise ValueError("relevant must be boolean")
+            return int(value)
+        except (json.JSONDecodeError, KeyError, TypeError, ValueError):
             with self.stats._lock:
                 self.stats.parse_errors += 1
             return None

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import time
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +47,8 @@ def run_trajectory(
     sampler = make_sampler(method, int(clusters.max()) + 1, cfg.sampler)
     available = np.ones(len(pool), dtype=bool)
     labeled_idx: list[int] = []
+    selected_idx: list[int] = []
+    selected_labels: list[int | None] = []
     llm_labels: list[int] = []
     clf: TextClassifier | None = None
     prev_val = 0.0
@@ -64,6 +67,8 @@ def run_trajectory(
         requested += len(idx)
 
         labels = labeler.label([texts[i] for i in idx], pool["gold"].iloc[idx].tolist())
+        selected_idx.extend(idx.tolist())
+        selected_labels.extend(labels)
         kept = [(i, y) for i, y in zip(idx, labels) if y is not None]
         prior_pos_rate = float(np.mean(llm_labels)) if llm_labels else 0.0
         labeled_idx += [i for i, _ in kept]
@@ -90,12 +95,16 @@ def run_trajectory(
                 **{f"test_{k}": v for k, v in test.items()},
                 **label_agreement(llm_labels, pool["gold"].iloc[labeled_idx].tolist()),
                 "api_calls": stats["api_calls"] - stats0["api_calls"],
-                "cost_usd": round(stats["cost_usd"] - stats0["cost_usd"], 6),
+                "cost_usd": (round(stats["cost_usd"] - stats0["cost_usd"], 6)
+                             if cfg.labeler.backend == "simulated" or cfg.labeler.input_price_per_million is not None else None),
+                "cache_hits": stats["cache_hits"] - stats0["cache_hits"],
+                "input_tokens": stats["input_tokens"] - stats0["input_tokens"],
+                "output_tokens": stats["output_tokens"] - stats0["output_tokens"],
                 "runtime_s": round(time.time() - t0, 2),
             })
 
-    labeled = pool.iloc[labeled_idx][["id", "text", "label", "gold"]].assign(llm_label=llm_labels)
-    labeled["cluster"] = clusters[labeled_idx]
+    labeled = pool.iloc[selected_idx][["id", "text", "label", "gold"]].assign(llm_label=selected_labels)
+    labeled["cluster"] = clusters[selected_idx]
     return rows, labeled
 
 
@@ -103,6 +112,13 @@ def run_experiment(cfg: ExperimentConfig) -> pd.DataFrame:
     out = Path(cfg.output_dir) / cfg.name
     out.mkdir(parents=True, exist_ok=True)
     splits = prepare(cfg)
+    if max(cfg.budgets) > len(splits.pool):
+        raise ValueError(f"Largest budget exceeds pool size ({len(splits.pool)})")
+    if cfg.cluster.n_clusters > len(splits.pool):
+        raise ValueError("n_clusters exceeds pool size")
+    (out / "config.json").write_text(json.dumps(asdict(cfg), indent=2))
+    for name, frame in (("pool", splits.pool), ("val", splits.val), ("test", splits.test)):
+        frame.to_csv(out / f"split_{name}.csv", index=False)
     print(f"[{cfg.name}] pool={len(splits.pool)} val={len(splits.val)} test={len(splits.test)} "
           f"pos_rate={splits.pool['gold'].mean():.3f}")
     clusters = cluster_texts(splits.pool["text"].tolist(), cfg.cluster)
@@ -115,7 +131,7 @@ def run_experiment(cfg: ExperimentConfig) -> pd.DataFrame:
             labeled.to_csv(out / f"labeled_{method}_seed{seed}.csv", index=False)
             for r in rows:
                 print(f"  {method:16s} seed={seed} budget={r['budget']:5d} "
-                      f"test_f1={r['test_f1']:.3f} recall={r['test_recall']:.3f} cost=${r['cost_usd']:.4f}")
+                      f"test_f1={r['test_f1']:.3f} recall={r['test_recall']:.3f} cost={r['cost_usd']}")
             all_rows += rows
 
     results = pd.DataFrame(all_rows)

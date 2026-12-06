@@ -82,10 +82,10 @@ LOADERS: dict[str, Callable[[DatasetConfig], pd.DataFrame]] = {
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
     """Drop empty and duplicate texts (keeping the first), normalise whitespace."""
-    df = df.copy()
+    df = df.dropna(subset=["text", "label"]).copy()
     df["text"] = df["text"].astype(str).str.replace(r"\s+", " ", regex=True).str.strip()
     df["label"] = df["label"].astype(str).str.strip()
-    df = df[df["text"].str.len() > 0]
+    df = df[(df["text"].str.len() > 0) & (df["label"].str.len() > 0)]
     df = df.drop_duplicates(subset="text", keep="first").reset_index(drop=True)
     df.insert(0, "id", range(len(df)))
     return df

@@ -106,7 +106,8 @@ def test_claude_labeler_parses_caches_and_costs(monkeypatch, tmp_path):
     monkeypatch.setattr(anthropic, "Anthropic", lambda: fake_client)
 
     cfg = LabelerConfig(backend="claude", task_description="earnings news",
-                        cache_path=str(tmp_path / "cache.jsonl"), concurrency=2)
+                        cache_path=str(tmp_path / "cache.jsonl"), concurrency=2,
+                        input_price_per_million=4, output_price_per_million=20)
     lab = labeling.make_labeler(cfg)
     assert lab.label(["big profit", "rain today"]) == [1, 0]
     assert lab.stats.api_calls == 2 and lab.stats.cost_usd > 0
@@ -115,6 +116,17 @@ def test_claude_labeler_parses_caches_and_costs(monkeypatch, tmp_path):
     lab2 = labeling.make_labeler(cfg)  # new process, same cache file
     assert lab2.label(["big profit"]) == [1]
     assert lab2.stats.api_calls == 0 and lab2.stats.cache_hits == 1
+
+
+def test_clean_drops_missing_values():
+    df = clean(pd.DataFrame({"text": [None, "valid", "other"], "label": ["x", "", "y"]}))
+    assert df["text"].tolist() == ["other"]
+
+
+def test_rejects_impossible_budget(csv_path, tmp_path):
+    cfg = make_cfg(csv_path, tmp_path, budgets=[10000])
+    with pytest.raises(ValueError, match="exceeds pool"):
+        run_experiment(cfg)
 
 
 def test_shipped_configs_parse():

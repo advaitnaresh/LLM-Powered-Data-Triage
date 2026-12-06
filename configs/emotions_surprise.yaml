@@ -24,7 +24,7 @@ labeler:
     a short personal text whose main expressed emotion is surprise
     (amazement, astonishment, being shocked or caught off guard).
   cache_path: outputs/llm_cache.jsonl
-methods: [random, cluster, lts]
+methods: [random, cluster, lts, lts_uncertainty]
 budgets: [100, 200, 400]
 batch_size: 20
 seeds: [0]

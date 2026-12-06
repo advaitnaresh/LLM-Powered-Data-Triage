@@ -63,6 +63,8 @@ class LabelerConfig:
     cache_path: str = "outputs/llm_cache.jsonl"
     concurrency: int = 8
     simulated_noise: float = 0.0   # only for backend == "simulated"
+    input_price_per_million: float | None = None
+    output_price_per_million: float | None = None
 
 
 @dataclass
@@ -100,4 +102,14 @@ def _build(cls: type, data: dict[str, Any]) -> Any:
 def load_config(path: str | Path) -> ExperimentConfig:
     with open(path) as f:
         data = yaml.safe_load(f)
-    return _build(ExperimentConfig, data)
+    cfg = _build(ExperimentConfig, data)
+    if not cfg.budgets or any(not isinstance(b, int) or b <= 0 for b in cfg.budgets) or len(set(cfg.budgets)) != len(cfg.budgets):
+        raise ValueError("budgets must be unique positive integers")
+    if cfg.batch_size <= 0 or not cfg.methods or not cfg.seeds:
+        raise ValueError("batch_size must be positive; methods and seeds must be nonempty")
+    if cfg.labeler.concurrency <= 0:
+        raise ValueError("labeler.concurrency must be positive")
+    prices = (cfg.labeler.input_price_per_million, cfg.labeler.output_price_per_million)
+    if (prices[0] is None) != (prices[1] is None) or any(p is not None and p < 0 for p in prices):
+        raise ValueError("Specify both nonnegative labeler prices, or neither")
+    return cfg
