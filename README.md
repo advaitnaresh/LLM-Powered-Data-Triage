@@ -64,6 +64,8 @@ Set `threshold_mode: validation_f1` to select the classification threshold using
 
 The emotion v2 audit used `scripts/audit_paid_labeler.py` with `--exclude-audit outputs/emotions_surprise_paid_pilot_label_audit/labels.csv --seed 43` to avoid repeating the original audit examples. Its results use reference labels for evaluation and are not a substitute for human review.
 
+The independent 20 Newsgroups follow-up is specified in [the locked plan](docs/confirmation-plan.md). Run `python scripts/prepare_20newsgroups.py` to fetch only the benchmark training portion, then clone `https://github.com/VIDA-NYU/LTS.git` to `data/raw/LTS` at commit `7dcd584a271dcde49728a16fd05732d13d395328`. The `upstream_thompson` method executes the hash-verified upstream sampler with prediction filtering disabled inside the shared classifier/reward framework. It is a direct sampler test, not a reproduction of the original full BERT/LDA pipeline. The confirmation configuration delays held-out evaluation until the final budget.
+
 ### Data
 
 Download from Kaggle into `data/raw/` (git-ignored):

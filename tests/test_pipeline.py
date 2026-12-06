@@ -105,6 +105,20 @@ def test_mixed_query_uses_high_score_and_available_random_items():
     assert len(idx) == len(set(idx)) == 2 and 0 in idx and 1 not in idx
 
 
+def test_upstream_sampler_uses_original_source_when_available():
+    from pathlib import Path
+    if not Path("data/raw/LTS/thompson_sampling.py").exists():
+        pytest.skip("pinned upstream repository is not installed")
+    sampler = make_sampler("upstream_thompson", 3, SamplerConfig())
+    ctx = SampleContext(["t"] * 30, np.arange(30) % 3, np.ones(30, bool), None, np.random.default_rng(2))
+    first, arm = sampler.select(5, ctx)
+    assert len(first) == 5 and len(set(first)) == 5
+    ctx.available[first] = False
+    sampler.update(arm, 0.1)
+    second, _ = sampler.select(5, ctx)
+    assert len(second) == 5 and not set(first) & set(second)
+
+
 def test_validation_threshold_maximizes_f1_using_only_validation():
     class FixedClassifier:
         def predict_proba(self, texts):
@@ -119,6 +133,13 @@ def test_end_to_end_simulated(csv_path, tmp_path):
     assert sorted(results["budget"].unique()) == [40, 80]
     assert results["test_f1"].between(0, 1).all()
     assert (tmp_path / "out" / "t" / "results.csv").exists()
+
+
+def test_holdout_final_only_does_not_evaluate_early_budgets(csv_path, tmp_path):
+    cfg = make_cfg(csv_path, tmp_path, methods=["random"], holdout_final_only=True)
+    results = run_experiment(cfg).sort_values("budget")
+    assert pd.isna(results.iloc[0]["test_f1"])
+    assert 0 <= results.iloc[1]["test_f1"] <= 1
 
 
 def test_claude_labeler_parses_caches_and_costs(monkeypatch, tmp_path):

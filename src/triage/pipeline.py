@@ -112,7 +112,9 @@ def run_trajectory(
         prev_val = val_metric
 
         if requested in budgets:
-            if clf is not None:
+            if cfg.holdout_final_only and requested != budgets[-1]:
+                test = {key: None for key in ("precision", "recall", "f1", "accuracy", "pred_pos_rate")}
+            elif clf is not None:
                 test = binary_metrics(splits.test["gold"], clf.predict(splits.test["text"].tolist(), threshold))
             else:  # only one class seen so far: predict all-negative
                 test = binary_metrics(splits.test["gold"], np.zeros(len(splits.test), dtype=int))
@@ -161,8 +163,10 @@ def run_experiment(cfg: ExperimentConfig) -> pd.DataFrame:
             rows, labeled = run_trajectory(cfg, splits, clusters, method, seed, labeler)
             labeled.to_csv(out / f"labeled_{method}_seed{seed}.csv", index=False)
             for r in rows:
+                f1 = f"{r['test_f1']:.3f}" if r["test_f1"] is not None else "held"
+                recall = f"{r['test_recall']:.3f}" if r["test_recall"] is not None else "held"
                 print(f"  {method:16s} seed={seed} budget={r['budget']:5d} "
-                      f"test_f1={r['test_f1']:.3f} recall={r['test_recall']:.3f} cost={r['cost_usd']}")
+                      f"test_f1={f1} recall={recall} cost={r['cost_usd']}")
             all_rows += rows
             # Persist each completed trajectory so long, quota-limited runs
             # retain their results if a later trajectory fails or is stopped.

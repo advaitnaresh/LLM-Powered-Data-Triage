@@ -80,6 +80,7 @@ class ExperimentConfig:
     budgets: list[int] = field(default_factory=lambda: [100, 200, 400])
     batch_size: int = 20
     threshold_mode: str = "fixed"  # fixed 0.5, or validation_f1
+    holdout_final_only: bool = False
     seeds: list[int] = field(default_factory=lambda: [0])
     output_dir: str = "outputs"
 

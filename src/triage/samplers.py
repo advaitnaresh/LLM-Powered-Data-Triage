@@ -16,8 +16,16 @@ lts_uncertainty extension slot: LTS arm choice + uncertainty-aware picks inside 
 from __future__ import annotations
 
 from dataclasses import dataclass
+import contextlib
+import hashlib
+import importlib.util
+import io
+import os
+from pathlib import Path
+import tempfile
 
 import numpy as np
+import pandas as pd
 
 from .classifier import TextClassifier
 from .config import SamplerConfig
@@ -41,6 +49,55 @@ class Sampler:
 
     def update(self, arm: int | None, reward: float) -> None:
         pass
+
+
+class UpstreamThompsonSampler(Sampler):
+    """Run the pinned upstream sampler itself with prediction filtering off.
+
+    The surrounding classifier and reward loop are the shared framework, so
+    this is an upstream *sampler* comparison, not an original end-to-end LTS
+    reproduction. The upstream source writes state in the working directory;
+    isolate those files per trajectory and restore the caller's RNG state.
+    """
+    name = "upstream_thompson"
+    SOURCE_SHA256 = "76971d9f0ec806c5c3a98fe1e75857a5cd4113e308f26da528064d04aac8ff34"
+
+    def __init__(self, n_arms, cfg):
+        source = Path("data/raw/LTS/thompson_sampling.py").resolve()
+        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != self.SOURCE_SHA256:
+            raise RuntimeError("Expected pinned upstream source at data/raw/LTS/thompson_sampling.py; see README")
+        spec = importlib.util.spec_from_file_location("triage_upstream_thompson", source)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.scratch = tempfile.TemporaryDirectory(prefix="triage-lts-")
+        with self._cwd():
+            self.upstream = module.ThompsonSampler(n_arms, alpha=cfg.alpha, beta=cfg.beta, decay=cfg.decay)
+
+    @contextlib.contextmanager
+    def _cwd(self):
+        prior = os.getcwd()
+        os.chdir(self.scratch.name)
+        try:
+            yield
+        finally:
+            os.chdir(prior)
+
+    def select(self, n, ctx):
+        indices = np.flatnonzero(ctx.available)
+        frame = pd.DataFrame({"id": indices.astype(str), "label_cluster": ctx.clusters[indices]})
+        previous = np.random.get_state()
+        try:
+            np.random.seed(int(ctx.rng.integers(0, 2**32 - 1)))
+            with self._cwd(), contextlib.redirect_stdout(io.StringIO()):
+                chosen, arm = self.upstream.get_sample_data(frame, n, False, None)
+        finally:
+            np.random.set_state(previous)
+        return chosen["id"].astype(int).to_numpy(), int(arm)
+
+    def update(self, arm, reward):
+        if arm is not None:
+            with self._cwd():
+                self.upstream.update(arm, reward)
 
 
 class RandomSampler(Sampler):
@@ -173,6 +230,8 @@ class UncertaintyLTSSampler(ThompsonLTSSampler):
 
 
 def make_sampler(method: str, n_arms: int, cfg: SamplerConfig) -> Sampler:
+    if method == "upstream_thompson":
+        return UpstreamThompsonSampler(n_arms, cfg)
     if method == "random":
         return RandomSampler()
     if method == "query":
