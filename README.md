@@ -36,6 +36,7 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
 
 See [experiment status and protocol](docs/experiment-status.md) for dataset provenance, verified class counts, and work still required before reporting research findings.
 See [methodology](docs/methodology.md) for the study design and the differences from the original LTS implementation.
+See [paid-model follow-up](docs/paid-followup.md) for the capped experiments, label audits and limitations.
 
 ```bash
 uv sync --extra dev --extra local
@@ -52,6 +53,16 @@ Set `OPENROUTER_API_KEY` in the environment or an ignored `.env` file at the pro
 The `openrouter/free` router can select different underlying models on different calls. Actual model IDs are saved in the ignored response cache. For a controlled study, choose a currently available specific `:free` model in the YAML and keep it fixed. Availability and free-tier limits may change. OpenRouter requests send dataset text to external providers.
 
 The `*_openrouter.yaml` experiment configs use a fixed free model, while the smaller `*_openrouter_pilot.yaml` files test the free router. A full run may exceed the free daily quota; rerunning resumes cached labels, but intermediate experiment tables are only written after a trajectory completes. Check the actual labels and parse failures before using results.
+
+### Capped paid experiment
+
+`configs/r8_grain_paid_study.yaml` opts into paid GPT-4.1 Mini. Its backend checks the OpenRouter key before every request and refuses paid calls unless the key has a non-resetting limit of at most $5 and remaining credit. It restricts the model, provider token prices, prompt size, and output length, and allows at most four concurrent requests. Set a key limit in OpenRouter itself: the server-side cap, not the local configuration, is the spending control. The $5 key limit leaves a margin under this project's $10 authorized ceiling. Charges from other applications, billing fees, and a key whose settings are changed concurrently need separate consideration. Free and local configs do not require paid access.
+
+The `query` method ranks the unlabeled text pool by TF-IDF similarity to the task description; `query_mixed` combines top-ranked records and random records. Neither uses pool reference labels in ranking; the classifier still trains exclusively on LLM-generated labels. Compare methods at the same requested-label budgets.
+
+Set `threshold_mode: validation_f1` to select the classification threshold using validation labels only. Small positive counts can make this threshold unstable. `dataset.exclude_ids_path` optionally excludes a CSV of cleaned dataset `id` values before splitting; the emotion study uses this to reserve records seen during prompt-development audits. The IDs depend on the exact cleaned dataset and source files described in `docs/experiment-status.md`.
+
+The emotion v2 audit used `scripts/audit_paid_labeler.py` with `--exclude-audit outputs/emotions_surprise_paid_pilot_label_audit/labels.csv --seed 43` to avoid repeating the original audit examples. Its results use reference labels for evaluation and are not a substitute for human review.
 
 ### Data
 

@@ -30,6 +30,7 @@ class SampleContext:
     available: np.ndarray          # bool mask: not yet labeled
     classifier: TextClassifier | None
     rng: np.random.Generator
+    query_scores: np.ndarray | None = None
 
 
 class Sampler:
@@ -48,6 +49,33 @@ class RandomSampler(Sampler):
     def select(self, n, ctx):
         avail = np.flatnonzero(ctx.available)
         return ctx.rng.choice(avail, size=min(n, len(avail)), replace=False), None
+
+
+class QuerySampler(Sampler):
+    """Rank records by unsupervised similarity to the task description."""
+    name = "query"
+
+    def select(self, n, ctx):
+        if ctx.query_scores is None:
+            raise ValueError("Query sampling requires task-description similarity scores")
+        available = np.flatnonzero(ctx.available)
+        # Shuffle first to give reproducible, seed-dependent tie breaking.
+        shuffled = ctx.rng.permutation(available)
+        ranked = np.argsort(-ctx.query_scores[shuffled], kind="stable")
+        return shuffled[ranked[:n]], None
+
+
+class MixedQuerySampler(QuerySampler):
+    """Balance task-relevant examples with random pool coverage."""
+    name = "query_mixed"
+
+    def select(self, n, ctx):
+        available = np.flatnonzero(ctx.available)
+        n = min(n, len(available))
+        high, _ = super().select((n + 1) // 2, ctx)
+        rest = np.setdiff1d(available, high)
+        random = ctx.rng.choice(rest, size=n - len(high), replace=False)
+        return np.concatenate([high, random]).astype(int), None
 
 
 class ClusterSampler(Sampler):
@@ -147,6 +175,10 @@ class UncertaintyLTSSampler(ThompsonLTSSampler):
 def make_sampler(method: str, n_arms: int, cfg: SamplerConfig) -> Sampler:
     if method == "random":
         return RandomSampler()
+    if method == "query":
+        return QuerySampler()
+    if method == "query_mixed":
+        return MixedQuerySampler()
     if method == "cluster":
         return ClusterSampler()
     if method == "lts":

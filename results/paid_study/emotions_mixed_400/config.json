@@ -1,0 +1,63 @@
+{
+  "name": "emotions_surprise_paid_mixed_400",
+  "dataset": {
+    "name": "emotions",
+    "path": "data/raw/emotions",
+    "positive_label": "surprise",
+    "text_column": "text",
+    "label_column": "label",
+    "max_pool_size": null,
+    "exclude_ids_path": "data/splits/emotions_prompt_audit_ids.csv"
+  },
+  "split": {
+    "val_size": 1000,
+    "test_size": 0.2,
+    "seed": 7
+  },
+  "cluster": {
+    "method": "kmeans",
+    "n_clusters": 5,
+    "max_features": 20000,
+    "seed": 0
+  },
+  "sampler": {
+    "alpha": 0.5,
+    "beta": 0.5,
+    "decay": 0.99,
+    "reward": "val_metric",
+    "reward_metric": "f1",
+    "split_by_prediction": true
+  },
+  "labeler": {
+    "backend": "openrouter_paid",
+    "model": "openai/gpt-4.1-mini",
+    "effort": "low",
+    "max_tokens": 64,
+    "use_fallbacks": true,
+    "prompt": "default",
+    "task_description": "a short personal text expressing surprise or a closely related reaction such as amazement, astonishment, being startled, feeling curious or intrigued, bewildered, dazed, or overwhelmed by something unexpected. Classify the predominant expressed feeling, rather than simply mentioning an event.",
+    "cache_path": "outputs/paid_llm_cache.jsonl",
+    "concurrency": 8,
+    "simulated_noise": 0.0,
+    "input_price_per_million": null,
+    "output_price_per_million": null
+  },
+  "methods": [
+    "query_mixed"
+  ],
+  "budgets": [
+    25,
+    50,
+    100,
+    200,
+    400
+  ],
+  "batch_size": 10,
+  "threshold_mode": "validation_f1",
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "output_dir": "outputs"
+}

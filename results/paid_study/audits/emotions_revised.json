@@ -1,0 +1,11 @@
+{
+  "precision": 0.9285714285714286,
+  "recall": 0.65,
+  "f1": 0.7647058823529411,
+  "accuracy": 0.92,
+  "pred_pos_rate": 0.14,
+  "sampled": 100,
+  "usable": 100,
+  "reference_positive": 20,
+  "cost_usd": 0.007515600000000002
+}

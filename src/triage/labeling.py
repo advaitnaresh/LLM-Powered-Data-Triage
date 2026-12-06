@@ -160,7 +160,9 @@ class ClaudeLabeler(Labeler):
                 self.stats.api_calls += 1
                 self.stats.input_tokens += rec["input_tokens"]
                 self.stats.output_tokens += rec["output_tokens"]
-                if self.cfg.backend == "claude" and pin is not None and pout is not None:
+                if self.cfg.backend == "openrouter_paid":
+                    self.stats.cost_usd += rec.get("cost_usd", 0.0)
+                elif self.cfg.backend == "claude" and pin is not None and pout is not None:
                     self.stats.cost_usd += (rec["input_tokens"] * pin + rec["output_tokens"] * pout) / 1e6
         else:
             with self.stats._lock:
@@ -224,8 +226,10 @@ class OpenRouterLabeler(ClaudeLabeler):
 
     def __init__(self, cfg: LabelerConfig):
         Labeler.__init__(self, cfg)
-        if cfg.model != "openrouter/free" and not cfg.model.endswith(":free"):
+        if cfg.backend == "openrouter" and cfg.model != "openrouter/free" and not cfg.model.endswith(":free"):
             raise ValueError("OpenRouter model must be openrouter/free or end in :free")
+        if cfg.backend == "openrouter_paid" and cfg.model != "openai/gpt-4.1-mini":
+            raise ValueError("Only the approved fixed-price GPT-4.1 Mini model is enabled for paid experiments")
         if not cfg.task_description:
             raise ValueError("labeler.task_description must say what counts as relevant")
         self.api_key = os.environ.get("OPENROUTER_API_KEY")
@@ -244,11 +248,20 @@ class OpenRouterLabeler(ClaudeLabeler):
 
     def _request(self, prompt: str) -> dict:
         # Conservative pacing for the documented 20 requests/minute free limit.
-        time.sleep(max(0.0, 3.2 - (time.monotonic() - self.last_request)))
+        paid = self.cfg.backend == "openrouter_paid"
+        if paid:
+            # Leave a wide margin under the user's $10 ceiling even if a
+            # provider processes an in-flight request near the key limit.
+            if len(prompt.encode("utf-8")) > 100_000 or not 1 <= self.cfg.max_tokens <= 128:
+                raise ValueError("Paid requests require prompts <=100 KB and max_tokens <=128")
+            self._check_paid_cap()
+        else:
+            time.sleep(max(0.0, 3.2 - (time.monotonic() - self.last_request)))
         payload = {"model": self.cfg.model, "messages": [
             {"role": "system", "content": prompts.SYSTEM}, {"role": "user", "content": prompt}],
             "max_tokens": self.cfg.max_tokens, "temperature": 0,
-            "provider": {"max_price": {"prompt": 0, "completion": 0}}}
+            "provider": {"max_price": {"prompt": 0.4 if paid else 0, "completion": 1.6 if paid else 0}},
+            "usage": {"include": True}}
         request = Request("https://openrouter.ai/api/v1/chat/completions",
                           data=json.dumps(payload).encode(), method="POST",
                           headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
@@ -262,17 +275,36 @@ class OpenRouterLabeler(ClaudeLabeler):
             raise RuntimeError(f"OpenRouter connection failed: {exc.reason}") from None
         usage = result.get("usage") or {}
         choice = result["choices"][0]
+        if paid and not isinstance(usage.get("cost"), (int, float)):
+            raise RuntimeError("OpenRouter omitted request cost; stopping paid runs until usage is reconciled")
         return {"model": result.get("model", self.cfg.model), "stop_reason": choice.get("finish_reason"),
                 "text": choice["message"].get("content") or "", "input_tokens": usage.get("prompt_tokens", 0),
-                "output_tokens": usage.get("completion_tokens", 0)}
+                "output_tokens": usage.get("completion_tokens", 0), "cost_usd": usage.get("cost", 0.0)}
+
+    def _check_paid_cap(self):
+        req = Request("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {self.api_key}"})
+        try:
+            with urlopen(req, timeout=20) as response:
+                data = json.load(response)["data"]
+        except (HTTPError, URLError, ValueError, KeyError) as exc:
+            raise RuntimeError("Cannot verify OpenRouter's key spending cap; paid requests are disabled") from None
+        limit, remaining = data.get("limit"), data.get("limit_remaining")
+        if (not isinstance(limit, (int, float)) or limit > 5 or limit <= 0 or
+            data.get("limit_reset") is not None or not isinstance(remaining, (int, float)) or remaining <= 0):
+            raise RuntimeError("Paid requests require a non-resetting OpenRouter key limit of at most $5 and remaining credit")
 
     def label(self, texts, gold=None):
         self.stats.requested += len(texts)
+        if self.cfg.backend == "openrouter_paid":
+            # Paid requests run with bounded parallelism. Each request checks
+            # the server-side key cap before sending and cache writes are locked.
+            with ThreadPoolExecutor(max_workers=min(4, self.cfg.concurrency)) as pool:
+                return list(pool.map(self._label_one, texts))
         return [self._label_one(text) for text in texts]
 
 
 def make_labeler(cfg: LabelerConfig, seed: int = 0) -> Labeler:
-    if cfg.backend == "openrouter":
+    if cfg.backend in {"openrouter", "openrouter_paid"}:
         return OpenRouterLabeler(cfg)
     if cfg.backend == "mlx":
         return MLXLabeler(cfg)

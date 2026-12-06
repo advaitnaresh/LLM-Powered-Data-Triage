@@ -9,7 +9,7 @@ from triage import labeling
 from triage.config import (ClusterConfig, DatasetConfig, ExperimentConfig, LabelerConfig,
                            SamplerConfig, SplitConfig, load_config)
 from triage.data import clean, load_emotions, make_task, split
-from triage.pipeline import run_experiment
+from triage.pipeline import prepare, run_experiment, validation_threshold
 from triage.samplers import SampleContext, ThompsonLTSSampler, make_sampler
 
 
@@ -61,6 +61,15 @@ def test_splits_are_disjoint(csv_path):
     assert not (ids[0] & ids[1]) and not (ids[0] & ids[2]) and not (ids[1] & ids[2])
 
 
+def test_reserved_ids_excluded_from_all_splits(csv_path, tmp_path):
+    reserved = tmp_path / "reserved.csv"
+    pd.DataFrame({"id": [0, 1, 2]}).to_csv(reserved, index=False)
+    cfg = make_cfg(csv_path, tmp_path)
+    cfg.dataset.exclude_ids_path = str(reserved)
+    splits = prepare(cfg)
+    assert not ({0, 1, 2} & set(pd.concat([splits.pool, splits.val, splits.test]).id))
+
+
 def test_thompson_prefers_rewarded_arm():
     s = ThompsonLTSSampler(3, SamplerConfig(decay=1.0))
     for _ in range(30):
@@ -78,6 +87,30 @@ def test_samplers_return_unique_available(method):
     idx, _ = make_sampler(method, 5, SamplerConfig()).select(12, ctx)
     assert len(idx) == 12 == len(set(idx))
     assert ctx.available[idx].all()
+
+
+def test_query_sampler_prioritizes_relevance_and_excludes_used():
+    ctx = SampleContext(["a", "b", "c"], np.array([0, 0, 0]),
+                        np.array([True, False, True]), None, np.random.default_rng(0),
+                        np.array([0.2, 0.9, 0.7]))
+    idx, _ = make_sampler("query", 1, SamplerConfig()).select(2, ctx)
+    assert idx.tolist() == [2, 0]
+
+
+def test_mixed_query_uses_high_score_and_available_random_items():
+    ctx = SampleContext(["a", "b", "c", "d"], np.zeros(4, dtype=int),
+                        np.array([True, False, True, True]), None, np.random.default_rng(0),
+                        np.array([0.9, 1.0, 0.7, 0.1]))
+    idx, _ = make_sampler("query_mixed", 1, SamplerConfig()).select(2, ctx)
+    assert len(idx) == len(set(idx)) == 2 and 0 in idx and 1 not in idx
+
+
+def test_validation_threshold_maximizes_f1_using_only_validation():
+    class FixedClassifier:
+        def predict_proba(self, texts):
+            return np.array([0.1, 0.6, 0.7, 0.9])
+    validation = pd.DataFrame({"text": list("abcd"), "gold": [0, 0, 1, 1]})
+    assert validation_threshold(FixedClassifier(), validation) == pytest.approx(0.7)
 
 
 def test_end_to_end_simulated(csv_path, tmp_path):
@@ -185,6 +218,30 @@ def test_bad_model_responses_are_not_cached(monkeypatch, tmp_path):
     assert lab.label(["article"]) == [None]
     assert lab.label(["article"]) == [1]
     assert lab.stats.api_calls == 2 and lab.stats.parse_errors == 1
+
+
+def test_paid_openrouter_enforces_key_limit_and_prices(monkeypatch, tmp_path):
+    import io
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    requests = []
+    def fake_open(request, timeout):
+        requests.append(request)
+        if request.full_url.endswith("/key"):
+            body = {"data": {"limit": 5, "limit_remaining": 4, "limit_reset": None}}
+        else:
+            body = {"model": "openai/gpt-4.1-mini", "choices": [{"finish_reason": "stop", "message": {"content": '{"relevant": true}'}}],
+                    "usage": {"prompt_tokens": 20, "completion_tokens": 4, "cost": 0.0000144}}
+        return io.BytesIO(json.dumps(body).encode())
+    monkeypatch.setattr(labeling, "urlopen", fake_open)
+    cfg = LabelerConfig(backend="openrouter_paid", model="openai/gpt-4.1-mini", task_description="news", max_tokens=64,
+                        cache_path=str(tmp_path / "cache.jsonl"))
+    lab = labeling.make_labeler(cfg)
+    assert lab.label(["article"]) == [1]
+    assert lab.stats.cost_usd == pytest.approx(0.0000144)
+    assert json.loads(requests[1].data)["provider"]["max_price"] == {"prompt": 0.4, "completion": 1.6}
+    monkeypatch.setattr(labeling, "urlopen", lambda *a, **k: io.BytesIO(json.dumps({"data": {"limit": 10, "limit_remaining": 10, "limit_reset": None}}).encode()))
+    with pytest.raises(RuntimeError, match="at most \\$5"):
+        lab.label(["another article"])
 
 
 def test_shipped_configs_parse():

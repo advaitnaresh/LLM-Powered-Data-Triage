@@ -1,0 +1,37 @@
+name: emotions_surprise_paid_pilot
+dataset:
+  name: emotions
+  path: data/raw/emotions
+  positive_label: surprise
+  max_pool_size: null
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: kmeans
+  n_clusters: 5
+sampler:
+  reward: val_metric
+  reward_metric: f1
+labeler:
+  backend: openrouter_paid
+  model: openai/gpt-4.1-mini
+  max_tokens: 64
+  prompt: default
+  task_description: a short personal text whose main expressed emotion is surprise
+    (amazement, astonishment, being shocked or caught off guard).
+  cache_path: outputs/paid_llm_cache.jsonl
+methods:
+- random
+- cluster
+- lts
+- lts_uncertainty
+- query
+budgets:
+- 25
+- 50
+- 100
+batch_size: 10
+seeds:
+- 0
+output_dir: outputs

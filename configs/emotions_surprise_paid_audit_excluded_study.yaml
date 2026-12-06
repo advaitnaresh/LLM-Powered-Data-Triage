@@ -1,0 +1,44 @@
+name: emotions_surprise_paid_audit_excluded_study
+dataset:
+  name: emotions
+  path: data/raw/emotions
+  positive_label: surprise
+  max_pool_size: null
+  exclude_ids_path: data/splits/emotions_prompt_audit_ids.csv
+split:
+  val_size: 1000
+  test_size: 0.2
+  seed: 7
+cluster:
+  method: kmeans
+  n_clusters: 5
+sampler:
+  reward: val_metric
+  reward_metric: f1
+labeler:
+  backend: openrouter_paid
+  model: openai/gpt-4.1-mini
+  max_tokens: 64
+  prompt: default
+  task_description: a short personal text expressing surprise or a closely related
+    reaction such as amazement, astonishment, being startled, feeling curious or intrigued,
+    bewildered, dazed, or overwhelmed by something unexpected. Classify the predominant
+    expressed feeling, rather than simply mentioning an event.
+  cache_path: outputs/paid_llm_cache.jsonl
+methods:
+- random
+- cluster
+- lts
+- lts_uncertainty
+- query
+budgets:
+- 25
+- 50
+- 100
+batch_size: 10
+seeds:
+- 0
+- 1
+- 2
+output_dir: outputs
+threshold_mode: validation_f1

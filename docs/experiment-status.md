@@ -1,5 +1,7 @@
 # Experiment status and protocol
 
+For the later capped paid-model study, see [paid-model follow-up](paid-followup.md). It tests a task-description sampler and validation-calibrated thresholds and reports both improvements and remaining limitations.
+
 The code is an LTS-inspired experiment framework, not yet the complete original-LTS comparison. On 2026-12-05, an exploratory local study completed three tasks with three sampling seeds, 1,000 pool records and budgets of 20 and 40 labels per method. At budget 40, all four methods had zero held-out recall on both rare tasks across all seeds. See [the report](local-study-report.md) and [methodology](methodology.md); human review and a faithful original-LTS baseline are pending. API fees were $0; local compute and energy are not priced.
 
 Earlier small real-LLM pilots used Qwen3-4B-Instruct-2507 (4-bit MLX), one seed, 500 pool records, four methods and budgets of 5 and 10 requests per method. The R8 pilot used 32 local inferences and 8 cache hits; Emotions used 29 inferences and 11 cache hits. No responses failed JSON parsing. These tiny pilots checked integration and are not a final comparison.

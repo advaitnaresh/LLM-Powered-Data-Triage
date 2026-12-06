@@ -22,6 +22,7 @@ class DatasetConfig:
     text_column: str = "text"      # for csv-style loaders
     label_column: str = "label"
     max_pool_size: int | None = None  # subsample the unlabeled pool (pilot runs)
+    exclude_ids_path: str | None = None  # IDs reserved for prior label/prompt audits
 
 
 @dataclass
@@ -78,6 +79,7 @@ class ExperimentConfig:
     methods: list[str] = field(default_factory=lambda: ["random", "cluster", "lts"])
     budgets: list[int] = field(default_factory=lambda: [100, 200, 400])
     batch_size: int = 20
+    threshold_mode: str = "fixed"  # fixed 0.5, or validation_f1
     seeds: list[int] = field(default_factory=lambda: [0])
     output_dir: str = "outputs"
 
@@ -107,6 +109,8 @@ def load_config(path: str | Path) -> ExperimentConfig:
         raise ValueError("budgets must be unique positive integers")
     if cfg.batch_size <= 0 or not cfg.methods or not cfg.seeds:
         raise ValueError("batch_size must be positive; methods and seeds must be nonempty")
+    if cfg.threshold_mode not in {"fixed", "validation_f1"}:
+        raise ValueError("threshold_mode must be fixed or validation_f1")
     if cfg.labeler.concurrency <= 0:
         raise ValueError("labeler.concurrency must be positive")
     prices = (cfg.labeler.input_price_per_million, cfg.labeler.output_price_per_million)

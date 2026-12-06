@@ -1,0 +1,10 @@
+{
+  "requested": 1500,
+  "api_calls": 1098,
+  "cache_hits": 402,
+  "refusals": 0,
+  "parse_errors": 1,
+  "input_tokens": 174548,
+  "output_tokens": 7686,
+  "cost_usd": 0.0821168
+}
