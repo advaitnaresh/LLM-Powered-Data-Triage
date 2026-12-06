@@ -129,6 +129,51 @@ def test_rejects_impossible_budget(csv_path, tmp_path):
         run_experiment(cfg)
 
 
+def test_local_model_generates_and_reuses_labels(monkeypatch, tmp_path):
+    import sys
+
+    calls = []
+    tokenizer = SimpleNamespace(apply_chat_template=lambda *a, **k: "prompt",
+                                encode=lambda text: list(text))
+    def generate(*args, **kwargs):
+        calls.append(kwargs)
+        return '{"relevant": true}'
+    monkeypatch.setitem(sys.modules, "mlx_lm", SimpleNamespace(load=lambda model: (object(), tokenizer), generate=generate))
+    monkeypatch.setitem(sys.modules, "mlx_lm.sample_utils", SimpleNamespace(make_sampler=lambda **kw: object()))
+    cfg = LabelerConfig(backend="mlx", model="local-model", task_description="earnings",
+                        cache_path=str(tmp_path / "cache.jsonl"))
+    lab = labeling.make_labeler(cfg)
+    assert lab.label(["example"], [0]) == [1]
+    assert lab.label(["example"], [0]) == [1]
+    assert len(calls) == 1 and lab.stats.cache_hits == 1 and lab.stats.cost_usd == 0
+
+
+def test_openrouter_rejects_paid_models(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    with pytest.raises(ValueError, match="must be openrouter/free"):
+        labeling.make_labeler(LabelerConfig(backend="openrouter", model="paid/model", task_description="news"))
+
+
+def test_openrouter_uses_zero_price_ceiling_and_caches(monkeypatch, tmp_path):
+    import io
+    calls = []
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    def fake_open(request, timeout):
+        calls.append(json.loads(request.data))
+        data = {"model": "vendor/model:free", "choices": [{"finish_reason": "stop", "message": {"content": '{"relevant": true}'}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4}}
+        return io.BytesIO(json.dumps(data).encode())
+    monkeypatch.setattr(labeling, "urlopen", fake_open)
+    cfg = LabelerConfig(backend="openrouter", model="openrouter/free", task_description="news",
+                        cache_path=str(tmp_path / "cache.jsonl"))
+    lab = labeling.make_labeler(cfg)
+    assert lab.label(["article"], [0]) == [1]
+    assert lab.label(["article"], [0]) == [1]
+    assert len(calls) == 1
+    assert calls[0]["provider"]["max_price"] == {"prompt": 0, "completion": 0}
+    assert lab.stats.input_tokens == 12 and lab.stats.cost_usd == 0
+
+
 def test_shipped_configs_parse():
     for name in ("smoke", "r8_earn", "emotions_surprise"):
         load_config(f"configs/{name}.yaml")

@@ -96,7 +96,7 @@ def run_trajectory(
                 **label_agreement(llm_labels, pool["gold"].iloc[labeled_idx].tolist()),
                 "api_calls": stats["api_calls"] - stats0["api_calls"],
                 "cost_usd": (round(stats["cost_usd"] - stats0["cost_usd"], 6)
-                             if cfg.labeler.backend == "simulated" or cfg.labeler.input_price_per_million is not None else None),
+                             if cfg.labeler.backend in {"simulated", "mlx", "openrouter"} or cfg.labeler.input_price_per_million is not None else None),
                 "cache_hits": stats["cache_hits"] - stats0["cache_hits"],
                 "input_tokens": stats["input_tokens"] - stats0["input_tokens"],
                 "output_tokens": stats["output_tokens"] - stats0["output_tokens"],

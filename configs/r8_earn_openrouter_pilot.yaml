@@ -1,0 +1,40 @@
+name: r8_earn_openrouter_pilot
+dataset:
+  name: r8
+  path: data/raw/r8
+  positive_label: earn
+  text_column: text
+  label_column: label
+  max_pool_size: 500
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: kmeans
+  n_clusters: 5
+sampler:
+  alpha: 0.5
+  beta: 0.5
+  decay: 0.99
+  reward: val_metric
+  reward_metric: f1
+  split_by_prediction: true
+labeler:
+  backend: openrouter
+  model: openrouter/free
+  max_tokens: 128
+  prompt: default
+  task_description: a news article whose main subject is a company's earnings report
+    (profits, losses, revenue, dividends or per-share results for a period).
+  cache_path: outputs/llm_cache.jsonl
+methods:
+- random
+- cluster
+- lts
+- lts_uncertainty
+budgets:
+- 3
+batch_size: 3
+seeds:
+- 0
+output_dir: outputs

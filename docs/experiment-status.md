@@ -1,6 +1,6 @@
 # Experiment status and protocol
 
-The code is an LTS-inspired experiment framework, not yet the completed research study. The only end-to-end run so far used synthetic text and simulated labels. Those numbers are software checks, not evidence about LLM labeling or the research questions.
+The code is an LTS-inspired experiment framework, not yet the completed research study. Small real-LLM pilots ran locally on 2026-12-05 using Qwen3-4B-Instruct-2507 (4-bit MLX), one seed, 500 pool records, four methods and budgets of 5 and 10 requests per method. The R8 pilot used 32 local inferences and 8 cache hits; Emotions used 29 inferences and 11 cache hits. No responses failed JSON parsing. The surprise class was rarely sampled, and three of four methods had zero test recall at budget 10. These tiny pilots check integration and expose a rare-class challenge; they are not a defensible comparison or final research result. API fees were $0; local compute and energy are not priced.
 
 ## Dataset inventory
 
@@ -12,7 +12,7 @@ The files were retrieved on 2026-12-05 from public mirrors and are ignored by Gi
 ## Remaining study work
 
 1. Reproduce an original [VIDA-NYU/LTS](https://github.com/VIDA-NYU/LTS) example and adapt it to the same data, splits, labeler and budgets. The current `lts` differs in classifier, reward, and clustering; it cannot establish a comparison with the original implementation.
-2. Set up an accessible LLM model and API credentials, set current token prices, and run a small pilot to select budgets and estimate spending. Run multiple seeds and all four methods at the same requested-label budgets. Record refusals and usable labels, token usage, cache hits, incremental cost and runtime. A shared cache reduces repeated purchases but makes per-method incremental cost depend on run order.
+2. Choose final budgets after a larger pilot and run multiple seeds and all four methods at the same requested-label budgets. Local MLX inference is free of API fees. The optional free OpenRouter backend needs a key and is rate limited; use one specific free model to avoid variable routing in a controlled comparison. Record refusals, usable labels, token usage, cache hits and runtime. A shared cache reduces repeated calls and makes incremental spending depend on run order.
 3. Add at least one rare R8 category and corresponding precise prompt, and use a reviewed validation set. Check class counts and keep the held-out test set out of sampling, reward and model selection. The current `earn` class is common; the current `surprise` class is rare.
 4. Draw and manually review a documented sample of LLM labels and model errors. Dataset labels are reference labels, not a substitute for human review. Record reviewer decisions, ambiguous cases and disagreements.
 5. Generate tables and curves from real runs, report uncertainty across seeds and limitations, and prepare a final report and presentation based on observed results. Do not treat synthetic smoke output as research findings.

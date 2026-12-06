@@ -53,8 +53,8 @@ class SamplerConfig:
 
 @dataclass
 class LabelerConfig:
-    backend: str = "claude"        # "claude" or "simulated" (offline dev only, see labeling.py)
-    model: str = "claude-opus-5-5"
+    backend: str = "mlx"           # local Apple Silicon; also "claude" or "simulated"
+    model: str = "data/raw/models/qwen3-4b"
     effort: str = "low"
     max_tokens: int = 1024
     use_fallbacks: bool = True     # server-side refusal fallbacks

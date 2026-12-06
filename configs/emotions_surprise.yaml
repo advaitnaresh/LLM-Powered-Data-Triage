@@ -16,9 +16,9 @@ sampler:
   reward: val_metric
   reward_metric: f1
 labeler:
-  backend: claude
-  model: claude-opus-5-5
-  effort: low
+  backend: mlx
+  model: data/raw/models/qwen3-4b
+  max_tokens: 64
   prompt: default
   task_description: >-
     a short personal text whose main expressed emotion is surprise

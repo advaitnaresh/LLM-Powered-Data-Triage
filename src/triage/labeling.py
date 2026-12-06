@@ -2,6 +2,7 @@
 
 Backends
 --------
+mlx        Free local inference on Apple Silicon via MLX.
 claude     Claude via the Anthropic SDK, structured JSON output.
 simulated  OFFLINE DEV ONLY: returns the dataset's gold label, optionally
            flipped with probability ``simulated_noise``. It exists so the
@@ -17,7 +18,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -147,7 +152,7 @@ class ClaudeLabeler(Labeler):
                 self.stats.api_calls += 1
                 self.stats.input_tokens += rec["input_tokens"]
                 self.stats.output_tokens += rec["output_tokens"]
-                if pin is not None and pout is not None:
+                if self.cfg.backend == "claude" and pin is not None and pout is not None:
                     self.stats.cost_usd += (rec["input_tokens"] * pin + rec["output_tokens"] * pout) / 1e6
         else:
             with self.stats._lock:
@@ -172,7 +177,97 @@ class ClaudeLabeler(Labeler):
             return list(pool.map(self._label_one, texts))
 
 
+class MLXLabeler(ClaudeLabeler):
+    """Run an open-weight instruction model locally, with a persistent cache."""
+
+    def __init__(self, cfg: LabelerConfig):
+        Labeler.__init__(self, cfg)
+        if not cfg.task_description:
+            raise ValueError("labeler.task_description must say what counts as relevant")
+        try:
+            from mlx_lm import load
+        except ModuleNotFoundError as exc:
+            if exc.name != "mlx_lm":
+                raise
+            raise RuntimeError('Install local dependencies with: uv sync --extra local') from exc
+        self.model, self.tokenizer = load(cfg.model)
+        self.template = prompts.get_template(cfg.prompt)
+        self.cache = ResponseCache(cfg.cache_path)
+
+    def _request(self, prompt: str) -> dict:
+        from mlx_lm import generate
+        from mlx_lm.sample_utils import make_sampler
+
+        messages = [{"role": "system", "content": prompts.SYSTEM}, {"role": "user", "content": prompt}]
+        rendered = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        answer = generate(self.model, self.tokenizer, prompt=rendered,
+                          max_tokens=self.cfg.max_tokens, sampler=make_sampler(temp=0.0), verbose=False)
+        return {"model": self.cfg.model, "stop_reason": "end_turn", "text": answer,
+                "input_tokens": len(self.tokenizer.encode(rendered)),
+                "output_tokens": len(self.tokenizer.encode(answer))}
+
+    def label(self, texts, gold=None):
+        self.stats.requested += len(texts)
+        return [self._label_one(text) for text in texts]
+
+
+class OpenRouterLabeler(ClaudeLabeler):
+    """OpenRouter free models only; no paid model or fallback is permitted."""
+
+    def __init__(self, cfg: LabelerConfig):
+        Labeler.__init__(self, cfg)
+        if cfg.model != "openrouter/free" and not cfg.model.endswith(":free"):
+            raise ValueError("OpenRouter model must be openrouter/free or end in :free")
+        if not cfg.task_description:
+            raise ValueError("labeler.task_description must say what counts as relevant")
+        self.api_key = os.environ.get("OPENROUTER_API_KEY")
+        env_file = Path(".env")
+        if not self.api_key and env_file.is_file():
+            for line in env_file.read_text().splitlines():
+                key, separator, value = line.partition("=")
+                if separator and key.strip() == "OPENROUTER_API_KEY":
+                    self.api_key = value.strip().strip("\"'")
+                    break
+        if not self.api_key:
+            raise ValueError("Set OPENROUTER_API_KEY in the environment or project .env file")
+        self.template = prompts.get_template(cfg.prompt)
+        self.cache = ResponseCache(cfg.cache_path)
+        self.last_request = 0.0
+
+    def _request(self, prompt: str) -> dict:
+        # Conservative pacing for the documented 20 requests/minute free limit.
+        time.sleep(max(0.0, 3.2 - (time.monotonic() - self.last_request)))
+        payload = {"model": self.cfg.model, "messages": [
+            {"role": "system", "content": prompts.SYSTEM}, {"role": "user", "content": prompt}],
+            "max_tokens": self.cfg.max_tokens, "temperature": 0,
+            "provider": {"max_price": {"prompt": 0, "completion": 0}}}
+        request = Request("https://openrouter.ai/api/v1/chat/completions",
+                          data=json.dumps(payload).encode(), method="POST",
+                          headers={"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"})
+        self.last_request = time.monotonic()
+        try:
+            with urlopen(request, timeout=120) as response:
+                result = json.load(response)
+        except HTTPError as exc:
+            raise RuntimeError(f"OpenRouter request failed (HTTP {exc.code}); check key, free-model availability, and rate limits") from None
+        except URLError as exc:
+            raise RuntimeError(f"OpenRouter connection failed: {exc.reason}") from None
+        usage = result.get("usage") or {}
+        choice = result["choices"][0]
+        return {"model": result.get("model", self.cfg.model), "stop_reason": choice.get("finish_reason"),
+                "text": choice["message"].get("content") or "", "input_tokens": usage.get("prompt_tokens", 0),
+                "output_tokens": usage.get("completion_tokens", 0)}
+
+    def label(self, texts, gold=None):
+        self.stats.requested += len(texts)
+        return [self._label_one(text) for text in texts]
+
+
 def make_labeler(cfg: LabelerConfig, seed: int = 0) -> Labeler:
+    if cfg.backend == "openrouter":
+        return OpenRouterLabeler(cfg)
+    if cfg.backend == "mlx":
+        return MLXLabeler(cfg)
     if cfg.backend == "claude":
         return ClaudeLabeler(cfg)
     if cfg.backend == "simulated":

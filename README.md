@@ -26,7 +26,7 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
 | `src/triage/data.py` | Loaders (`r8`, `emotions`, generic `csv`), cleaning, one-vs-rest, splits, class counts. Register new datasets in `LOADERS`. |
 | `src/triage/cluster.py` | LDA dominant topic (as in original LTS) or KMeans over TF-IDF. Clusters = bandit arms. |
 | `src/triage/samplers.py` | `random`, `cluster` (stratified), `lts` (Thompson sampling, original defaults α=β=0.5, decay 0.99, half predicted-pos/half predicted-neg), `lts_uncertainty` (extension slot). |
-| `src/triage/labeling.py` | Claude labeler (structured JSON output, JSONL response cache, token/cost tracking) and an offline `simulated` labeler. |
+| `src/triage/labeling.py` | Free local MLX labeler on Apple Silicon, optional Claude labeler, response cache, usage tracking and an offline `simulated` labeler. |
 | `src/triage/prompts.py` | Prompt templates as data; select by key or a `.txt` path in the config. |
 | `src/triage/classifier.py` | TF-IDF + logistic regression baseline classifier. |
 | `src/triage/pipeline.py` | The sample → label → train → reward loop; snapshots test metrics at each budget. |
@@ -37,10 +37,17 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
 See [experiment status and protocol](docs/experiment-status.md) for dataset provenance, verified class counts, and work still required before reporting research findings.
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
+uv sync --extra dev --extra local
+uv run hf download mlx-community/Qwen3-4B-Instruct-2507-4bit --local-dir data/raw/models/qwen3-4b
 ```
 
-Set `ANTHROPIC_API_KEY` in your environment. Verify that the configured model is available to your account and update the model in the YAML if necessary. API calls incur charges.
+The default experiment configs use a local open-weight model on Apple Silicon. The first download is about 2.3 GB; subsequent inference runs locally without an API fee or key, though it uses your computer's electricity and compute. For other hardware, use an MLX-compatible Mac or configure another supported backend. Claude is optional and requires `ANTHROPIC_API_KEY`; Claude API usage incurs charges.
+
+### Free OpenRouter option
+
+Set `OPENROUTER_API_KEY` in the environment or an ignored `.env` file at the project root (`OPENROUTER_API_KEY=your_key`). Never commit or share the key. Then run `triage run configs/r8_earn_openrouter_pilot.yaml` or the corresponding Emotions pilot. The backend accepts only `openrouter/free` or a model ID ending in `:free` and sends a zero-price provider ceiling. It does not fall back to paid models. Free requests are rate limited; on accounts without purchased credits, OpenRouter documents up to 50 requests per day and 20 per minute, including failed attempts. Cached responses reduce repeat requests. A rate-limit error stops the run; retry later with the same cache.
+
+The `openrouter/free` router can select different underlying models on different calls. Actual model IDs are saved in the ignored response cache. For a controlled study, choose a currently available specific `:free` model in the YAML and keep it fixed. Availability and free-tier limits may change. OpenRouter requests send dataset text to external providers.
 
 ### Data
 
@@ -58,6 +65,8 @@ triage run configs/smoke.yaml
 
 # real experiments
 triage stats  configs/r8_earn.yaml          # class counts + split sizes
+triage run    configs/r8_earn_local_pilot.yaml
+triage run    configs/emotions_surprise_local_pilot.yaml
 triage run    configs/r8_earn.yaml          # all methods × budgets × seeds
 triage report outputs/r8_earn               # summary.csv + budget_curves.png
 ```
@@ -69,7 +78,7 @@ Each run also writes its resolved configuration and split files. All LLM respons
 other methods reuse labels already paid for.
 
 **Tip:** start with `dataset.max_pool_size: 2000`, one seed and small budgets
-for the pilot. Set both `labeler.input_price_per_million` and `labeler.output_price_per_million` to current USD prices for your model to estimate cost. Otherwise `cost_usd` is blank for real LLM runs, while token usage is still recorded. Costs are incremental cache misses, so shared-cache ordering affects per-method spending; compare requested budgets for model quality and inspect cache hits and aggregate usage for spending. Estimates do not account for different fallback-model pricing.
+for the pilot. Local inference reports $0 in API fees, not the cost of electricity or hardware. If using Claude, set both `labeler.input_price_per_million` and `labeler.output_price_per_million` to current USD prices; otherwise cost is blank. Costs are incremental cache misses, so shared-cache ordering affects per-method spending. Estimates do not account for different fallback-model pricing.
 
 ## Rules this codebase keeps
 
@@ -88,9 +97,7 @@ for the pilot. Set both `labeler.input_price_per_million` and `labeler.output_pr
 - Reward = change in val F1 since the previous round (original: metric minus a
   fixed baseline, with rejected rounds reverted). `sampler.reward: positive_rate`
   is a label-only alternative that needs no val set.
-- Claude (`claude-opus-5-5`, low effort, JSON-schema output, server-side
-  refusal fallbacks) instead of `gpt-4o-mini`. Model and effort are config
-  options (`labeler.model`, `labeler.effort`).
+- The default labeler is local Qwen3 4B instead of the original model. Its JSON response is validated but is not constrained by a schema, so failures count against the requested-label budget. The model and prompt should be held fixed for comparisons.
 
 ## Where to extend
 
