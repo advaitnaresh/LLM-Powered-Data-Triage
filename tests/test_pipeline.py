@@ -174,6 +174,19 @@ def test_openrouter_uses_zero_price_ceiling_and_caches(monkeypatch, tmp_path):
     assert lab.stats.input_tokens == 12 and lab.stats.cost_usd == 0
 
 
+def test_bad_model_responses_are_not_cached(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    cfg = LabelerConfig(backend="openrouter", model="openrouter/free", task_description="news",
+                        cache_path=str(tmp_path / "cache.jsonl"))
+    lab = labeling.make_labeler(cfg)
+    responses = iter(["bad response", '{"relevant": true}'])
+    monkeypatch.setattr(lab, "_request", lambda prompt: {"model": cfg.model, "text": next(responses),
+                        "stop_reason": "stop", "input_tokens": 1, "output_tokens": 1})
+    assert lab.label(["article"]) == [None]
+    assert lab.label(["article"]) == [1]
+    assert lab.stats.api_calls == 2 and lab.stats.parse_errors == 1
+
+
 def test_shipped_configs_parse():
     for name in ("smoke", "r8_earn", "emotions_surprise"):
         load_config(f"configs/{name}.yaml")

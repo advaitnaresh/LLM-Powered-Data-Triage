@@ -10,7 +10,7 @@ simulated  OFFLINE DEV ONLY: returns the dataset's gold label, optionally
            from it as LLM results: the proposal requires LLM-generated
            training labels.
 
-Every response is cached in a JSONL file keyed by (model, prompt), so
+Usable responses are cached in a JSONL file keyed by (model, prompt), so
 re-running an experiment never pays for the same label twice.
 """
 
@@ -144,9 +144,17 @@ class ClaudeLabeler(Labeler):
         prompt = prompts.render(self.template, self.cfg.task_description, text)
         key = ResponseCache.key(self.cfg.model, prompt)
         rec = self.cache.get(key)
+        def usable(record):
+            try:
+                return record["stop_reason"] != "refusal" and isinstance(json.loads(record["text"])["relevant"], bool)
+            except (json.JSONDecodeError, KeyError, TypeError):
+                return False
+        if rec is not None and not usable(rec):
+            rec = None
         if rec is None:
             rec = {"key": key, **self._request(prompt)}
-            self.cache.put(rec)
+            if usable(rec):
+                self.cache.put(rec)
             pin, pout = self.cfg.input_price_per_million, self.cfg.output_price_per_million
             with self.stats._lock:
                 self.stats.api_calls += 1

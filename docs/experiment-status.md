@@ -2,6 +2,10 @@
 
 The code is an LTS-inspired experiment framework, not yet the completed research study. Small real-LLM pilots ran locally on 2026-12-05 using Qwen3-4B-Instruct-2507 (4-bit MLX), one seed, 500 pool records, four methods and budgets of 5 and 10 requests per method. The R8 pilot used 32 local inferences and 8 cache hits; Emotions used 29 inferences and 11 cache hits. No responses failed JSON parsing. The surprise class was rarely sampled, and three of four methods had zero test recall at budget 10. These tiny pilots check integration and expose a rare-class challenge; they are not a defensible comparison or final research result. API fees were $0; local compute and energy are not priced.
 
+Two additional integration pilots used the OpenRouter free router with a budget of three requested labels per method, one seed, and a 500-record pool. R8 made 9 API requests and had 1 unusable response; Emotions made 7 API requests and had 7 unusable labels (including repeated cached failures). No model fees were reported. The router selected multiple underlying models; results are not a controlled model comparison. A single probe of `baidu/ernie-5.5-flash-preview:free` returned a valid label, but this is insufficient to establish its reliability or ongoing availability. The full OpenRouter configurations use that fixed free model; validate label quality and availability in a larger pilot before drawing conclusions.
+
+The follow-up fixed-model Emotions pilot stopped with HTTP 429 during its second method. The completed labels remain cached for a later retry; the full pilot did not finish and no comparison should be inferred from it. The cache now excludes unusable responses so a later rerun can retry them.
+
 ## Dataset inventory
 
 The files were retrieved on 2026-12-05 from public mirrors and are ignored by Git. Check the original dataset terms before redistribution. The loaders pool the provided splits, deduplicate by normalized text and create new stratified pool, validation and test splits; results therefore do not use the standard benchmark splits.

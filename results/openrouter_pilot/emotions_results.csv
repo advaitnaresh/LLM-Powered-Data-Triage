@@ -1,0 +1,5 @@
+method,seed,budget,n_labeled,n_llm_pos,n_gold_pos_in_sample,val_f1,test_precision,test_recall,test_f1,test_accuracy,test_pred_pos_rate,llm_precision,llm_recall,llm_f1,llm_accuracy,api_calls,cost_usd,cache_hits,input_tokens,output_tokens,runtime_s
+random,0,3,2,0,0,0.0,0.0,0.0,0.0,0.9641604010025062,0.0,0.0,0.0,0.0,1.0,3,0.0,0,480,227,8.45
+cluster,0,3,1,0,0,0.0,0.0,0.0,0.0,0.9641604010025062,0.0,0.0,0.0,0.0,1.0,3,0.0,0,415,357,27.82
+lts,0,3,1,0,0,0.0,0.0,0.0,0.0,0.9641604010025062,0.0,0.0,0.0,0.0,1.0,1,0.0,2,141,128,3.28
+lts_uncertainty,0,3,1,0,0,0.0,0.0,0.0,0.0,0.9641604010025062,0.0,0.0,0.0,0.0,1.0,0,0.0,3,0,0,0.01

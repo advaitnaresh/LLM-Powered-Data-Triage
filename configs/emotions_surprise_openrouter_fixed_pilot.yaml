@@ -1,0 +1,34 @@
+name: emotions_surprise_openrouter_fixed_pilot
+dataset:
+  name: emotions
+  path: data/raw/emotions
+  positive_label: surprise
+  max_pool_size: 500
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: kmeans
+  n_clusters: 5
+sampler:
+  reward: val_metric
+  reward_metric: f1
+labeler:
+  backend: openrouter
+  model: baidu/ernie-5.5-flash-preview:free
+  max_tokens: 128
+  prompt: default
+  task_description: a short personal text whose main expressed emotion is surprise
+    (amazement, astonishment, being shocked or caught off guard).
+  cache_path: outputs/llm_cache.jsonl
+methods:
+- random
+- cluster
+- lts
+- lts_uncertainty
+budgets:
+- 3
+batch_size: 3
+seeds:
+- 0
+output_dir: outputs

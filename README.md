@@ -38,7 +38,8 @@ See [experiment status and protocol](docs/experiment-status.md) for dataset prov
 
 ```bash
 uv sync --extra dev --extra local
-uv run hf download mlx-community/Qwen3-4B-Instruct-2507-4bit --local-dir data/raw/models/qwen3-4b
+source .venv/bin/activate
+hf download mlx-community/Qwen3-4B-Instruct-2507-4bit --local-dir data/raw/models/qwen3-4b
 ```
 
 The default experiment configs use a local open-weight model on Apple Silicon. The first download is about 2.3 GB; subsequent inference runs locally without an API fee or key, though it uses your computer's electricity and compute. For other hardware, use an MLX-compatible Mac or configure another supported backend. Claude is optional and requires `ANTHROPIC_API_KEY`; Claude API usage incurs charges.
@@ -48,6 +49,8 @@ The default experiment configs use a local open-weight model on Apple Silicon. T
 Set `OPENROUTER_API_KEY` in the environment or an ignored `.env` file at the project root (`OPENROUTER_API_KEY=your_key`). Never commit or share the key. Then run `triage run configs/r8_earn_openrouter_pilot.yaml` or the corresponding Emotions pilot. The backend accepts only `openrouter/free` or a model ID ending in `:free` and sends a zero-price provider ceiling. It does not fall back to paid models. Free requests are rate limited; on accounts without purchased credits, OpenRouter documents up to 50 requests per day and 20 per minute, including failed attempts. Cached responses reduce repeat requests. A rate-limit error stops the run; retry later with the same cache.
 
 The `openrouter/free` router can select different underlying models on different calls. Actual model IDs are saved in the ignored response cache. For a controlled study, choose a currently available specific `:free` model in the YAML and keep it fixed. Availability and free-tier limits may change. OpenRouter requests send dataset text to external providers.
+
+The `*_openrouter.yaml` experiment configs use a fixed free model, while the smaller `*_openrouter_pilot.yaml` files test the free router. A full run may exceed the free daily quota; rerunning resumes cached labels, but intermediate experiment tables are only written after a trajectory completes. Check the actual labels and parse failures before using results.
 
 ### Data
 
@@ -74,7 +77,7 @@ triage report outputs/r8_earn               # summary.csv + budget_curves.png
 Outputs per experiment in `outputs/<name>/`: `results.csv` (one row per
 method/seed/budget), `labeled_<method>_seed<k>.csv` (what was sampled and how
 the LLM labeled it), `label_stats.json`, `summary.csv`, `budget_curves.png`.
-Each run also writes its resolved configuration and split files. All LLM responses are cached in `outputs/llm_cache.jsonl`, so reruns and
+Each run also writes its resolved configuration and split files. Usable LLM responses are cached in `outputs/llm_cache.jsonl`, so reruns and
 other methods reuse labels already paid for.
 
 **Tip:** start with `dataset.max_pool_size: 2000`, one seed and small budgets
