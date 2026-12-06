@@ -1,0 +1,66 @@
+{
+  "name": "newsgroups_space_confirmation",
+  "dataset": {
+    "name": "csv",
+    "path": "data/raw/20newsgroups/train.csv",
+    "positive_label": "sci.space",
+    "text_column": "text",
+    "label_column": "label",
+    "max_pool_size": 3500,
+    "exclude_ids_path": null
+  },
+  "split": {
+    "val_size": 1000,
+    "test_size": 0.2,
+    "seed": 19
+  },
+  "cluster": {
+    "method": "kmeans",
+    "n_clusters": 8,
+    "max_features": 20000,
+    "seed": 0
+  },
+  "sampler": {
+    "alpha": 0.5,
+    "beta": 0.5,
+    "decay": 0.99,
+    "reward": "val_metric",
+    "reward_metric": "f1",
+    "split_by_prediction": true
+  },
+  "labeler": {
+    "backend": "openrouter_paid",
+    "model": "openai/gpt-4.1-mini",
+    "effort": "low",
+    "max_tokens": 64,
+    "use_fallbacks": true,
+    "prompt": "default",
+    "task_description": "a post primarily about spaceflight, space exploration, spacecraft, space missions, astronauts, satellites, or policy and engineering for space exploration. General astronomy unrelated to spaceflight does not count as relevant.",
+    "cache_path": "outputs/paid_llm_cache.jsonl",
+    "concurrency": 8,
+    "simulated_noise": 0.0,
+    "input_price_per_million": null,
+    "output_price_per_million": null
+  },
+  "methods": [
+    "random",
+    "cluster",
+    "upstream_thompson",
+    "lts",
+    "lts_uncertainty",
+    "query_mixed"
+  ],
+  "budgets": [
+    100,
+    200
+  ],
+  "batch_size": 20,
+  "threshold_mode": "validation_f1",
+  "holdout_final_only": true,
+  "seeds": [
+    0,
+    1,
+    2
+  ],
+  "output_dir": "outputs"
+}

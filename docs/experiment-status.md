@@ -1,5 +1,7 @@
 # Experiment status and protocol
 
+The final [Newsgroups follow-up](final-report.md) ran the pinned upstream sampler alongside the shared-pipeline methods and completed one reduced-compute original-code BERT reference. This reference is adapted rather than a faithful full-compute replication; independent human review remains outstanding. See [upstream reference](upstream-reference.md) for the concrete deviations and observed result.
+
 For the later capped paid-model study, see [paid-model follow-up](paid-followup.md). It tests a task-description sampler and validation-calibrated thresholds and reports both improvements and remaining limitations.
 
 The code is an LTS-inspired experiment framework, not yet the complete original-LTS comparison. On 2026-12-05, an exploratory local study completed three tasks with three sampling seeds, 1,000 pool records and budgets of 20 and 40 labels per method. At budget 40, all four methods had zero held-out recall on both rare tasks across all seeds. See [the report](local-study-report.md) and [methodology](methodology.md); human review and a faithful original-LTS baseline are pending. API fees were $0; local compute and energy are not priced.

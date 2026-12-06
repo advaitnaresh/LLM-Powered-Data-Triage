@@ -7,7 +7,7 @@ over clusters to spend the labeling budget where it helps most.
 
 This repo builds on [tangfqj/LLM-Powered-Data-Triage](https://github.com/tangfqj/LLM-Powered-Data-Triage), a configurable re-implementation of the
 [VIDA-NYU/LTS](https://github.com/VIDA-NYU/LTS) loop so that the methods can be
-compared **at equal requested-label budget** on Reuters R8 and Emotions. The `lts` method is an LTS-inspired approximation, not a direct run of the original implementation. A faithful original-LTS baseline is still needed for a claim comparing against original LTS.
+compared **at equal requested-label budget** on Reuters R8, Emotions, and 20 Newsgroups. The `lts` method is an LTS-inspired approximation, not a direct run of the original implementation. A faithful original-LTS baseline is still needed for a claim comparing against original LTS.
 
 ## Pipeline
 
@@ -18,7 +18,7 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
             ▲                                                   │
             └──── reward (Δ val F1) ◄── classifier retrained ◄──┘
                                            │
-                              test metrics at each budget
+                              held-out metrics at configured budgets
 ```
 
 | Module | What it does |
@@ -29,10 +29,12 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
 | `src/triage/labeling.py` | Free local MLX labeler on Apple Silicon, optional Claude labeler, response cache, usage tracking and an offline `simulated` labeler. |
 | `src/triage/prompts.py` | Prompt templates as data; select by key or a `.txt` path in the config. |
 | `src/triage/classifier.py` | TF-IDF + logistic regression baseline classifier. |
-| `src/triage/pipeline.py` | The sample → label → train → reward loop; snapshots test metrics at each budget. |
+| `src/triage/pipeline.py` | The sample → label → train → reward loop; snapshots held-out metrics at configured budgets. |
 | `src/triage/report.py` | Summary table (mean ± std over seeds) and F1/recall vs budget plot. |
 
 ## Setup
+
+See the [final project report](docs/final-report.md) and [presentation](results/Final_Project_Study.pptx) for results, costs, and limitations.
 
 See [experiment status and protocol](docs/experiment-status.md) for dataset provenance, verified class counts, and work still required before reporting research findings.
 See [methodology](docs/methodology.md) for the study design and the differences from the original LTS implementation.
@@ -90,6 +92,7 @@ triage run    configs/emotions_surprise_local_study.yaml
 triage run    configs/r8_earn.yaml          # all methods × budgets × seeds
 triage report outputs/r8_earn               # summary.csv + budget_curves.png
 python scripts/build_study_report.py         # after all three local study runs finish
+triage export outputs/newsgroups_space_confirmation --method query_mixed --seed 0
 ```
 
 Outputs per experiment in `outputs/<name>/`: `results.csv` (one row per
@@ -97,6 +100,8 @@ method/seed/budget), `labeled_<method>_seed<k>.csv` (what was sampled and how
 the LLM labeled it), `label_stats.json`, `summary.csv`, `budget_curves.png`.
 Each run also writes its resolved configuration and split files. Usable LLM responses are cached in `outputs/llm_cache.jsonl`, so reruns and
 other methods reuse labels already paid for.
+
+`triage export` rebuilds the chosen trajectory's classifier using its saved LLM labels and writes an editable CSV with text, relevance probability and predicted label for eligible records not sent for labeling. Validation, held-out, reserved and previously requested records are excluded. If a sampling-pool cap was used, eligible records outside the cap are included. The saved `classifier.joblib` is a Python pickle-based artifact: load it only if you trust its source. Raw texts and model artifacts stay in ignored local output directories.
 
 To prepare a blinded manual label review after a run, use `python scripts/create_review_sample.py outputs/<name> --size 40`. A reviewer can fill `reviewer_label` and `reviewer_notes` in `manual_review.csv`; compare with `manual_review_key.csv` only after review. The sample deliberately oversamples disagreements and is not a representative estimate of overall label accuracy.
 
@@ -110,13 +115,12 @@ for the pilot. Local inference reports $0 in API fees, not the cost of electrici
   `llm_*` label-quality columns, never as training labels.
 - The `simulated` labeler (gold + noise) is for testing the pipeline offline only;
   never report its numbers as LLM results.
-- Test data is never used for sampling, training, or reward; metrics are recorded at every budget. Avoid choosing methods based on repeated test inspection.
+- Test data is never used for sampling, training, or reward. Test metrics can be recorded at every budget, but the locked confirmation study withholds them until the final budget. Avoid choosing methods based on repeated test inspection.
 
 ## Differences from the original LTS code
 
 - scikit-learn LDA instead of gensim; TF-IDF + logistic regression instead of a
-  fine-tuned BERT (fast enough for budget sweeps over several seeds; a BERT
-  classifier can be added behind the same `fit` / `predict_proba` interface).
+  fine-tuned BERT (fast enough for budget sweeps over several seeds; the separate adapted upstream BERT reference is described in `docs/upstream-reference.md`).
 - Reward = change in val F1 since the previous round (original: metric minus a
   fixed baseline, with rejected rounds reverted). `sampler.reward: positive_rate`
   is a label-only alternative that needs no val set.

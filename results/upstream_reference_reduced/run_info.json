@@ -1,0 +1,20 @@
+{
+  "budget": 200,
+  "batch_size": 20,
+  "source_commit": "7dcd584a271dcde49728a16fd05732d13d395328",
+  "task_config": "configs/newsgroups_space_confirmation.yaml",
+  "validation_rows": 1000,
+  "filter_label": false,
+  "seed": 0,
+  "adaptations": [
+    "task-specific OpenRouter labeler",
+    "MPS device when available",
+    "weight_decay=0.0",
+    "local tokenizer and BERT weights",
+    "128-token input",
+    "2 epochs",
+    "train batch 4",
+    "evaluation batch 16",
+    "gradient clipping disabled"
+  ]
+}

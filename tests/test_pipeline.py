@@ -10,6 +10,7 @@ from triage.config import (ClusterConfig, DatasetConfig, ExperimentConfig, Label
                            SamplerConfig, SplitConfig, load_config)
 from triage.data import clean, load_emotions, make_task, split
 from triage.pipeline import prepare, run_experiment, validation_threshold
+from triage.export import export_trajectory
 from triage.samplers import SampleContext, ThompsonLTSSampler, make_sampler
 
 
@@ -140,6 +141,33 @@ def test_holdout_final_only_does_not_evaluate_early_budgets(csv_path, tmp_path):
     results = run_experiment(cfg).sort_values("budget")
     assert pd.isna(results.iloc[0]["test_f1"])
     assert 0 <= results.iloc[1]["test_f1"] <= 1
+
+
+def test_export_predictions_cover_only_unselected_pool(csv_path, tmp_path):
+    cfg = make_cfg(csv_path, tmp_path, methods=["random"], budgets=[80])
+    run_experiment(cfg)
+    root = tmp_path / "out" / "t"
+    output = export_trajectory(root, "random", 0)
+    predictions = pd.read_csv(output / "predictions.csv")
+    pool = pd.read_csv(root / "split_pool.csv")
+    selected = pd.read_csv(root / "labeled_random_seed0.csv")
+    assert set(predictions.id) == set(pool.id) - set(selected.id)
+    assert set(predictions.columns) == {"id", "text", "probability", "predicted_relevant"}
+    assert (output / "classifier.joblib").exists()
+
+
+def test_export_includes_records_outside_capped_pool_without_holdout(csv_path, tmp_path):
+    cfg = make_cfg(csv_path, tmp_path, methods=["random"], budgets=[80])
+    cfg.dataset.max_pool_size = 200
+    run_experiment(cfg)
+    root = tmp_path / "out" / "t"
+    output = export_trajectory(root, "random", 0)
+    predictions = pd.read_csv(output / "predictions.csv")
+    selected = pd.read_csv(root / "labeled_random_seed0.csv")
+    val = pd.read_csv(root / "split_val.csv")
+    test = pd.read_csv(root / "split_test.csv")
+    assert len(predictions) > 200 - len(selected)
+    assert not set(predictions.id) & (set(selected.id) | set(val.id) | set(test.id))
 
 
 def test_claude_labeler_parses_caches_and_costs(monkeypatch, tmp_path):

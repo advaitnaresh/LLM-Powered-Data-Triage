@@ -15,6 +15,7 @@ from .config import load_config
 from .data import class_counts, load_dataset
 from .pipeline import prepare, run_experiment
 from .report import report
+from .export import export_trajectory
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -25,6 +26,10 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("config")
     p = sub.add_parser("report")
     p.add_argument("run_dir")
+    p = sub.add_parser("export")
+    p.add_argument("run_dir")
+    p.add_argument("--method", required=True)
+    p.add_argument("--seed", required=True, type=int)
     args = parser.parse_args(argv)
 
     pd.set_option("display.width", 200)
@@ -42,6 +47,8 @@ def main(argv: list[str] | None = None) -> None:
         print(report(f"{cfg.output_dir}/{cfg.name}").to_string(index=False))
     elif args.cmd == "report":
         print(report(args.run_dir).to_string(index=False))
+    elif args.cmd == "export":
+        print(f"Saved classifier and remaining-pool predictions to {export_trajectory(args.run_dir, args.method, args.seed)}")
 
 
 if __name__ == "__main__":
