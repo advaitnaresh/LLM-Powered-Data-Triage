@@ -1,0 +1,43 @@
+name: r8_grain_local_study
+dataset:
+  name: r8
+  path: data/raw/r8
+  positive_label: grain
+  text_column: text
+  label_column: label
+  max_pool_size: 1000
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: kmeans
+  n_clusters: 5
+sampler:
+  alpha: 0.5
+  beta: 0.5
+  decay: 0.99
+  reward: val_metric
+  reward_metric: f1
+  split_by_prediction: true
+labeler:
+  backend: mlx
+  model: data/raw/models/qwen3-4b
+  max_tokens: 64
+  prompt: default
+  task_description: a news article whose main subject is grain or grain crops, such
+    as wheat, corn, rice, soybeans, harvests, grain markets or grain trade.
+  cache_path: outputs/llm_cache.jsonl
+methods:
+- random
+- cluster
+- lts
+- lts_uncertainty
+budgets:
+- 20
+- 40
+batch_size: 10
+seeds:
+- 0
+- 1
+- 2
+output_dir: outputs

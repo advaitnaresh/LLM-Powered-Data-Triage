@@ -27,11 +27,15 @@ def plot(results: pd.DataFrame, path: Path) -> None:
         for method, grp in results.groupby("method"):
             agg = grp.groupby("budget")[metric].agg(["mean", "std"]).fillna(0)
             ax.plot(agg.index, agg["mean"], marker="o", label=method)
-            ax.fill_between(agg.index, agg["mean"] - agg["std"], agg["mean"] + agg["std"], alpha=0.15)
-        ax.set_xlabel("LLM label budget")
+            ax.fill_between(agg.index, (agg["mean"] - agg["std"]).clip(0, 1),
+                            (agg["mean"] + agg["std"]).clip(0, 1), alpha=0.12)
+        ax.set_ylim(0, 1)
+        ax.set_xticks(sorted(results["budget"].unique()))
+        ax.set_xlabel("Requested label budget")
         ax.set_ylabel(metric.replace("test_", "test ").replace("_", " "))
         ax.grid(alpha=0.3)
     axes[0].legend()
+    fig.suptitle("Mean over seeds; shaded band is ±1 standard deviation, clipped to [0, 1]", fontsize=10)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)

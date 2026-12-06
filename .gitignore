@@ -8,3 +8,6 @@ __pycache__/
 # raw datasets (download from Kaggle, see README) and experiment outputs
 data/raw/
 outputs/
+tmp/
+output/
+.chart-data-*/

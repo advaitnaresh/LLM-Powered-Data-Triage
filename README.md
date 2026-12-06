@@ -35,11 +35,12 @@ pool ─► clusters (LDA or KMeans) ─► sampler picks batch ─► LLM label
 ## Setup
 
 See [experiment status and protocol](docs/experiment-status.md) for dataset provenance, verified class counts, and work still required before reporting research findings.
+See [methodology](docs/methodology.md) for the study design and the differences from the original LTS implementation.
 
 ```bash
 uv sync --extra dev --extra local
 source .venv/bin/activate
-hf download mlx-community/Qwen3-4B-Instruct-2507-4bit --local-dir data/raw/models/qwen3-4b
+hf download mlx-community/Qwen3-4B-Instruct-2507-4bit --revision 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b --local-dir data/raw/models/qwen3-4b
 ```
 
 The default experiment configs use a local open-weight model on Apple Silicon. The first download is about 2.3 GB; subsequent inference runs locally without an API fee or key, though it uses your computer's electricity and compute. For other hardware, use an MLX-compatible Mac or configure another supported backend. Claude is optional and requires `ANTHROPIC_API_KEY`; Claude API usage incurs charges.
@@ -70,8 +71,12 @@ triage run configs/smoke.yaml
 triage stats  configs/r8_earn.yaml          # class counts + split sizes
 triage run    configs/r8_earn_local_pilot.yaml
 triage run    configs/emotions_surprise_local_pilot.yaml
+triage run    configs/r8_earn_local_study.yaml
+triage run    configs/r8_grain_local_study.yaml
+triage run    configs/emotions_surprise_local_study.yaml
 triage run    configs/r8_earn.yaml          # all methods × budgets × seeds
 triage report outputs/r8_earn               # summary.csv + budget_curves.png
+python scripts/build_study_report.py         # after all three local study runs finish
 ```
 
 Outputs per experiment in `outputs/<name>/`: `results.csv` (one row per
@@ -79,6 +84,8 @@ method/seed/budget), `labeled_<method>_seed<k>.csv` (what was sampled and how
 the LLM labeled it), `label_stats.json`, `summary.csv`, `budget_curves.png`.
 Each run also writes its resolved configuration and split files. Usable LLM responses are cached in `outputs/llm_cache.jsonl`, so reruns and
 other methods reuse labels already paid for.
+
+To prepare a blinded manual label review after a run, use `python scripts/create_review_sample.py outputs/<name> --size 40`. A reviewer can fill `reviewer_label` and `reviewer_notes` in `manual_review.csv`; compare with `manual_review_key.csv` only after review. The sample deliberately oversamples disagreements and is not a representative estimate of overall label accuracy.
 
 **Tip:** start with `dataset.max_pool_size: 2000`, one seed and small budgets
 for the pilot. Local inference reports $0 in API fees, not the cost of electricity or hardware. If using Claude, set both `labeler.input_price_per_million` and `labeler.output_price_per_million` to current USD prices; otherwise cost is blank. Costs are incremental cache misses, so shared-cache ordering affects per-method spending. Estimates do not account for different fallback-model pricing.

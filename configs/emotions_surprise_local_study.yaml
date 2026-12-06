@@ -1,0 +1,37 @@
+name: emotions_surprise_local_study
+dataset:
+  name: emotions
+  path: data/raw/emotions
+  positive_label: surprise
+  max_pool_size: 1000
+split:
+  val_size: 300
+  test_size: 0.2
+cluster:
+  method: kmeans
+  n_clusters: 5
+sampler:
+  reward: val_metric
+  reward_metric: f1
+labeler:
+  backend: mlx
+  model: data/raw/models/qwen3-4b
+  max_tokens: 64
+  prompt: default
+  task_description: a short personal text whose main expressed emotion is surprise
+    (amazement, astonishment, being shocked or caught off guard).
+  cache_path: outputs/llm_cache.jsonl
+methods:
+- random
+- cluster
+- lts
+- lts_uncertainty
+budgets:
+- 20
+- 40
+batch_size: 10
+seeds:
+- 0
+- 1
+- 2
+output_dir: outputs

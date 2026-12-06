@@ -133,6 +133,10 @@ def run_experiment(cfg: ExperimentConfig) -> pd.DataFrame:
                 print(f"  {method:16s} seed={seed} budget={r['budget']:5d} "
                       f"test_f1={r['test_f1']:.3f} recall={r['test_recall']:.3f} cost={r['cost_usd']}")
             all_rows += rows
+            # Persist each completed trajectory so long, quota-limited runs
+            # retain their results if a later trajectory fails or is stopped.
+            pd.DataFrame(all_rows).to_csv(out / "results.csv", index=False)
+            (out / "label_stats.json").write_text(json.dumps(labeler.stats.as_dict(), indent=2))
 
     results = pd.DataFrame(all_rows)
     results.to_csv(out / "results.csv", index=False)
